@@ -623,22 +623,25 @@ function aplicarLojas(lista){
   });
   PRACAS.forEach(p=>PRACA_LOJAS[p]=NOMES.filter(n=>pracaDe(n)===p));
   montarApelidos();
-  /* garante que toda loja da lista tenha slots em estado.dados e vendedores, mesmo
-     que a estrutura tenha sido criada antes dela ser incluída */
-  if(typeof estado!=='undefined' && estado && estado.dados){
-    NOMES.forEach(n=>{
-      estado.dados[n]=estado.dados[n]||{};
-      DEPS.forEach(d=>{
-        estado.dados[n][d.k]=estado.dados[n][d.k]||{};
-        CANAIS.forEach(m=>{
-          estado.dados[n][d.k][m]=estado.dados[n][d.k][m]||{};
-          CAMPOS.forEach(c=>{ if(estado.dados[n][d.k][m][c]==null) estado.dados[n][d.k][m][c]=0; });
+  /* garante slots em estado.dados e vendedores para loja incluída depois do boot.
+     usa try/catch porque na 1a chamada (antes do `let estado = ...`) o acesso cai
+     na temporal dead zone do let e lança ReferenceError — aí ignoramos. */
+  try {
+    if(estado && estado.dados){
+      NOMES.forEach(n=>{
+        estado.dados[n]=estado.dados[n]||{};
+        DEPS.forEach(d=>{
+          estado.dados[n][d.k]=estado.dados[n][d.k]||{};
+          CANAIS.forEach(m=>{
+            estado.dados[n][d.k][m]=estado.dados[n][d.k][m]||{};
+            CAMPOS.forEach(c=>{ if(estado.dados[n][d.k][m][c]==null) estado.dados[n][d.k][m][c]=0; });
+          });
         });
       });
-    });
-    estado.vendedores=estado.vendedores||{};
-    NOMES.forEach(n=>{ estado.vendedores[n]=estado.vendedores[n]||{}; });
-  }
+      estado.vendedores=estado.vendedores||{};
+      NOMES.forEach(n=>{ estado.vendedores[n]=estado.vendedores[n]||{}; });
+    }
+  } catch(e) { /* estado ainda não foi inicializado — ok, essa chamada é no boot */ }
 }
 
 const DEPS=[{k:'vn',rot:'VN'},{k:'vd',rot:'VDA'}];
