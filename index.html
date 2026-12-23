@@ -623,6 +623,22 @@ function aplicarLojas(lista){
   });
   PRACAS.forEach(p=>PRACA_LOJAS[p]=NOMES.filter(n=>pracaDe(n)===p));
   montarApelidos();
+  /* garante que toda loja da lista tenha slots em estado.dados e vendedores, mesmo
+     que a estrutura tenha sido criada antes dela ser incluída */
+  if(typeof estado!=='undefined' && estado && estado.dados){
+    NOMES.forEach(n=>{
+      estado.dados[n]=estado.dados[n]||{};
+      DEPS.forEach(d=>{
+        estado.dados[n][d.k]=estado.dados[n][d.k]||{};
+        CANAIS.forEach(m=>{
+          estado.dados[n][d.k][m]=estado.dados[n][d.k][m]||{};
+          CAMPOS.forEach(c=>{ if(estado.dados[n][d.k][m][c]==null) estado.dados[n][d.k][m][c]=0; });
+        });
+      });
+    });
+    estado.vendedores=estado.vendedores||{};
+    NOMES.forEach(n=>{ estado.vendedores[n]=estado.vendedores[n]||{}; });
+  }
 }
 
 const DEPS=[{k:'vn',rot:'VN'},{k:'vd',rot:'VDA'}];
@@ -721,7 +737,14 @@ const ETAPAS_ARQ=[
   {k:'cAg',rot:'Comparecidos agendados',cab:'Comp. Agendado'},
   {k:'cNao',rot:'Comparecidos não agendados',cab:'Comp. Não Agendado'},
   {k:'vd',rot:'Vendas',cab:'Vendidos'}];
-const CAMPOS=['ent','enc','ag','cAg','cNao','vd','ft','ins'];
+const CAMPOS=['ent','entDs','enc','encDs','ag','agDs','cAg','cAgDs','cNao','cNaoDs','vd','ft','ins'];
+/* chaves que identificam o tipo de evento "NOVOS WEB - DS" (DS = direção smart / dealer specialist) */
+const CHAVES_DS=['novoswebds','novoswebdirecaosmart','novoswebdealerspecialist'];
+function ehEventoDs(cru){
+  const c=chave(cru);
+  if(!c) return false;
+  return CHAVES_DS.some(k=>c===k||c.endsWith('ds')&&c.indexOf('novosweb')===0);
+}
 const ORDEM_PADRAO={lojaVN:{campo:'',dir:''},lojaVD:{campo:'',dir:''},
   vendedor:{campo:'',dir:''},canais:{campo:'',dir:''}};
 
@@ -872,26 +895,40 @@ const rotuloAtivo=()=> lojaSel || praca || 'Eurovia';
 /* célula de um canal: VN e VDA separados em cada etapa */
 function celula(lojas,canais){
   const un=dk=>{
-    const t={ent:0,ag:0,fl:0,vd:0,ft:0};
+    const t={ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
     lojas.forEach(n=>canais.forEach(m=>{
       const r=(((estado.dados[n]||{})[dk]||{})[m])||{};
-      t.ent+=+r.ent||0; t.ag+=+r.ag||0; t.fl+=(+r.cAg||0)+(+r.cNao||0); t.vd+=+r.vd||0; t.ft+=+r.ft||0;
+      t.ent+=+r.ent||0; t.entDs+=+r.entDs||0;
+      t.enc+=+r.enc||0; t.encDs+=+r.encDs||0;
+      t.ag+=+r.ag||0;   t.agDs+=+r.agDs||0;
+      t.fl+=(+r.cAg||0)+(+r.cNao||0);
+      t.flDs+=(+r.cAgDs||0)+(+r.cNaoDs||0);
+      t.vd+=+r.vd||0; t.ft+=+r.ft||0;
     }));
     return t;
   };
   const vn=un('vn'), vd=un('vd');
   const ent=vn.ent+vd.ent, vend=vn.vd+vd.vd;
   return {vn,vd,ent,vend,temEnt:ent>0,conv:pct(vend,ent),
-    total:{ent:ent,ag:vn.ag+vd.ag,fl:vn.fl+vd.fl,vd:vend,ft:vn.ft+vd.ft}};
+    total:{ent:ent,entDs:vn.entDs+vd.entDs,
+      enc:vn.enc+vd.enc,encDs:vn.encDs+vd.encDs,
+      ag:vn.ag+vd.ag,agDs:vn.agDs+vd.agDs,
+      fl:vn.fl+vd.fl,flDs:vn.flDs+vd.flDs,
+      vd:vend,ft:vn.ft+vd.ft}};
 }
 const temDado=lojas=>{
   const c=celula(lojas,CANAIS);
-  return c.total.ent||c.total.ag||c.total.fl||c.total.vd||c.total.ft;
+  return c.total.ent||c.total.entDs||c.total.enc||c.total.encDs
+      ||c.total.ag||c.total.agDs||c.total.fl||c.total.flDs
+      ||c.total.vd||c.total.ft;
 };
 const lojasComDado=()=>lojasAtivas().filter(n=>temDado([n]));
 
 /* ============ tabela no formato da planilha ============ */
-const ETAPAS_TAB=[['ent','Entrantes'],['ag','Agendados'],['fl','Fluxo'],['vd','Vendas'],['ft','Faturados']];
+const ETAPAS_TAB=[['ent','Entrantes'],['entDs','Entrantes DS'],
+  ['ag','Agendados'],['agDs','Agendados DS'],
+  ['fl','Fluxo'],['flDs','Fluxo DS'],
+  ['vd','Vendas'],['ft','Faturados']];
 function _extCanal(l,campo){
   if(campo==='canal') return l.canal||'';
   if(campo==='conv_vd') return l.c.total.ent?l.c.total.vd/l.c.total.ent:-1;
@@ -907,7 +944,9 @@ function tabelaCanais(lojas){
   const usados=CANAIS.filter(m=>{
     if(estado.config.mostrarVazias) return true;
     const c=celula(lojas,[m]);
-    return c.total.ent||c.total.ag||c.total.fl||c.total.vd||c.total.ft;
+    return c.total.ent||c.total.entDs||c.total.enc||c.total.encDs
+        ||c.total.ag||c.total.agDs||c.total.fl||c.total.flDs
+        ||c.total.vd||c.total.ft;
   });
   /* etapas que ganham a coluna extra de conversão sobre entrantes */
   const temConv=k=>k==='vd'||k==='ft';
@@ -1001,6 +1040,7 @@ function desenharPlacar(){
   const convFt = c.total.ent?c.total.ft/c.total.ent:0;
   document.getElementById('placar').innerHTML=
     '<div><span>Entrantes'+(lojaSel?' · '+lojaSel:(praca?' · '+praca:''))+'</span><strong>'+fmtNum(c.total.ent)+'</strong></div>'+
+    '<div><span>Entrantes DS</span><strong>'+fmtNum(c.total.entDs)+'</strong></div>'+
     '<div><span>Agendados</span><strong>'+fmtNum(c.total.ag)+'</strong></div>'+
     '<div><span>Fluxo</span><strong>'+fmtNum(c.total.fl)+'</strong></div>'+
     '<div><span>Vendas</span><strong class="destaque">'+fmtNum(c.total.vd)+'</strong></div>'+
@@ -1036,7 +1076,9 @@ function copiarTabela(alvo){
   const usados=CANAIS.filter(m=>{
     if(estado.config.mostrarVazias) return true;
     const c=celula(lojas,[m]);
-    return c.total.ent||c.total.ag||c.total.fl||c.total.vd||c.total.ft;
+    return c.total.ent||c.total.entDs||c.total.enc||c.total.encDs
+        ||c.total.ag||c.total.agDs||c.total.fl||c.total.flDs
+        ||c.total.vd||c.total.ft;
   });
   const temConv=k=>k==='vd'||k==='ft';
   const cab1=['CANAL'].concat(ETAPAS_TAB.map(e=>{
@@ -1192,8 +1234,8 @@ async function receberArquivos(lista,fonte){
 /* conta as linhas por loja, canal e departamento */
 function processarItem(it){
   const cfg=fonteDe(it.fonte);
-  const res={}, resEnc={}, resVend={}, tipos={}, naoMapeados={}, naoRec={}, pendentes={}, eventos={};
-  let linhas=0, semLoja=0, semDep=0;
+  const res={}, resEnc={}, resVend={}, resDs={}, tipos={}, naoMapeados={}, naoRec={}, pendentes={}, eventos={};
+  let linhas=0, semLoja=0, semDep=0, totalDs=0;
   for(let i=it.cab+1;i<it.matriz.length;i++){
     const l=it.matriz[i]; if(!l) continue;
     if(!l.some(x=>String(x==null?'':x).trim()!=='')) continue;
@@ -1208,8 +1250,35 @@ function processarItem(it){
     tipos[cru]=(tipos[cru]||0)+1;
     const canal=canalDe(cru);
     if(canal===SEM_CLASSE) naoMapeados[cru]=(naoMapeados[cru]||0)+1;
-    const q=departamento(l[it.colunas.evento]);
+    const eventoCru=l[it.colunas.evento];
+    const q=departamento(eventoCru);
     eventos[q.rot]=(eventos[q.rot]||0)+1;
+    const ehDs=ehEventoDs(eventoCru);
+    /* NOVOS WEB - DS: vai sempre para coluna separada (DS) na etapa atual (entrantes,
+       agendados, comp. agendado ou comp. não agendado) e NÃO conta na coluna normal
+       daquela etapa. Encaminhados DS respeitam a mesma regra de vendedor identificado. */
+    const nomeVend=it.colunas.vendedor>=0 ? String(l[it.colunas.vendedor]==null?'':l[it.colunas.vendedor]).trim() : '';
+    const semVendedor = !nomeVend || /^sem\s*vendedor$/i.test(nomeVend);
+    if(ehDs){
+      /* define o departamento para o lado DS: usa a coluna PF/VD se vier reconhecida,
+         e cai em VN como padrão (NOVOS WEB historicamente é VN) */
+      const depDs = q.dep || 'vn';
+      resDs[loja]=resDs[loja]||{};
+      resDs[loja][depDs]=resDs[loja][depDs]||{};
+      resDs[loja][depDs][canal]=resDs[loja][depDs][canal]||{};
+      /* grava a etapa atual no slot DS correspondente */
+      const slotPorFonte={ent:'ent',ag:'ag',cAg:'cAg',cNao:'cNao'};
+      const slot=slotPorFonte[it.fonte];
+      if(slot){
+        resDs[loja][depDs][canal][slot]=(resDs[loja][depDs][canal][slot]||0)+1;
+      }
+      /* para fonte entrantes, também guarda encDs se tiver vendedor identificado */
+      if(it.fonte==='ent' && !semVendedor){
+        resDs[loja][depDs][canal].enc=(resDs[loja][depDs][canal].enc||0)+1;
+      }
+      totalDs++;
+      continue;
+    }
     const dep=q.dep;
     if(!dep){
       /* sem departamento a linha não entra: vira erro para você resolver */
@@ -1220,9 +1289,6 @@ function processarItem(it){
     res[loja]=res[loja]||{};
     res[loja][dep]=res[loja][dep]||{};
     res[loja][dep][canal]=(res[loja][dep][canal]||0)+1;
-    /* Vendedor + regra de encaminhados: SEM VENDEDOR (ou vazio) não entra em enc */
-    const nomeVend=it.colunas.vendedor>=0 ? String(l[it.colunas.vendedor]==null?'':l[it.colunas.vendedor]).trim() : '';
-    const semVendedor = !nomeVend || /^sem\s*vendedor$/i.test(nomeVend);
     /* Encaminhados: só conta quando a linha tem vendedor identificado (não SEM VENDEDOR) */
     if(it.fonte==='ent' && !semVendedor){
       resEnc[loja]=resEnc[loja]||{};
@@ -1238,7 +1304,8 @@ function processarItem(it){
     }
   }
   const lojas=Object.keys(res);
-  return {res,resEnc,resVend,lojas,tipos,naoMapeados,naoRec,pendentes,eventos,semDep,linhas,semLoja};
+  Object.keys(resDs).forEach(n=>{ if(lojas.indexOf(n)<0) lojas.push(n); });
+  return {res,resEnc,resVend,resDs,lojas,tipos,naoMapeados,naoRec,pendentes,eventos,semDep,linhas,semLoja,totalDs};
 }
 /* arquivo de uma loja só preserva as outras; arquivo do grupo zera quem não veio */
 function alvosDoArquivo(presentes){
@@ -1399,9 +1466,14 @@ async function gravarImportacao(historicar){
       const rv=processarVendas(it);
       const alvosV=alvosDoArquivo(rv.lojas);
       alvosV.forEach(n=>DEPS.forEach(d=>{
+        estado.dados[n]=estado.dados[n]||{};
+        estado.dados[n][d.k]=estado.dados[n][d.k]||{};
         ['vd','ft'].forEach(campo=>{
           if(travado(n,d.k,campo)){ mantidas.push(n+' · '+d.rot+' · '+campo); return; }
-          CANAIS.forEach(m=>{ estado.dados[n][d.k][m][campo]=((((rv.res[n]||{})[d.k]||{})[m])||{})[campo]||0; });
+          CANAIS.forEach(m=>{
+            estado.dados[n][d.k][m]=estado.dados[n][d.k][m]||{};
+            estado.dados[n][d.k][m][campo]=((((rv.res[n]||{})[d.k]||{})[m])||{})[campo]||0;
+          });
         });
       }));
       /* vendedores: zera vd/ft dos vendedores das lojas que vieram e aplica */
@@ -1432,12 +1504,24 @@ async function gravarImportacao(historicar){
     const alvos=alvosDoArquivo(r.lojas);
     const campo=CAMPO_DA_FONTE[it.fonte];
     alvos.forEach(n=>DEPS.forEach(d=>{
+      /* garante estrutura para lojas incluídas depois da criação */
+      estado.dados[n]=estado.dados[n]||{};
+      estado.dados[n][d.k]=estado.dados[n][d.k]||{};
       /* etapa lançada à mão não é sobrescrita pela importação */
       if(travado(n,d.k,campo)){ mantidas.push(n+' · '+d.rot+' · '+campo); return; }
       CANAIS.forEach(m=>{
+        estado.dados[n][d.k][m]=estado.dados[n][d.k][m]||{};
         estado.dados[n][d.k][m][it.fonte]=(((r.res[n]||{})[d.k]||{})[m])||0;
-        if(it.fonte==='ent')
+        /* grava a contrapartida DS da fonte atual: entDs/agDs/cAgDs/cNaoDs */
+        const dsSlot=it.fonte;
+        const dsSlotName=dsSlot==='ent'?'entDs':dsSlot==='ag'?'agDs':dsSlot==='cAg'?'cAgDs':dsSlot==='cNao'?'cNaoDs':null;
+        if(dsSlotName){
+          estado.dados[n][d.k][m][dsSlotName]=((((r.resDs[n]||{})[d.k]||{})[m])||{})[dsSlot]||0;
+        }
+        if(it.fonte==='ent'){
           estado.dados[n][d.k][m].enc=(((r.resEnc[n]||{})[d.k]||{})[m])||0;
+          estado.dados[n][d.k][m].encDs=((((r.resDs[n]||{})[d.k]||{})[m])||{}).enc||0;
+        }
       });
     }));
     /* vendedores: zera o campo desta fonte em cada loja alvo, depois aplica */
@@ -2513,11 +2597,15 @@ async function resetarOrdem(tabela,callback){
 
 /* ============ Relatório por loja / praça ============ */
 function _celLojaDep(lojas,dk){
-  const t={ent:0,enc:0,ag:0,fl:0,vd:0,ft:0};
+  const t={ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
   lojas.forEach(n=>CANAIS.forEach(m=>{
     const r=(((estado.dados[n]||{})[dk]||{})[m])||{};
-    t.ent+=+r.ent||0; t.enc+=+r.enc||0; t.ag+=+r.ag||0;
-    t.fl+=(+r.cAg||0)+(+r.cNao||0); t.vd+=+r.vd||0; t.ft+=+r.ft||0;
+    t.ent+=+r.ent||0; t.entDs+=+r.entDs||0;
+    t.enc+=+r.enc||0; t.encDs+=+r.encDs||0;
+    t.ag+=+r.ag||0;   t.agDs+=+r.agDs||0;
+    t.fl+=(+r.cAg||0)+(+r.cNao||0);
+    t.flDs+=(+r.cAgDs||0)+(+r.cNaoDs||0);
+    t.vd+=+r.vd||0; t.ft+=+r.ft||0;
   }));
   return t;
 }
@@ -2527,9 +2615,13 @@ function _linhaRelLoja(rot,t){
   const cls=p=>p>=0.5?'pct-alto':(p>=0.25?'pct-medio':'pct-baixo');
   return '<tr><th>'+rot+'</th>'+
     '<td class="'+(t.ent?'':'zero')+'">'+fmtNum(t.ent)+'</td>'+
+    '<td class="'+(t.entDs?'':'zero')+'">'+fmtNum(t.entDs)+'</td>'+
     '<td class="'+(t.enc?'':'zero')+'">'+fmtNum(t.enc)+'</td>'+
+    '<td class="'+(t.encDs?'':'zero')+'">'+fmtNum(t.encDs)+'</td>'+
     '<td class="'+(t.ag?'':'zero')+'">'+fmtNum(t.ag)+'</td>'+
+    '<td class="'+(t.agDs?'':'zero')+'">'+fmtNum(t.agDs)+'</td>'+
     '<td class="'+(t.fl?'':'zero')+'">'+fmtNum(t.fl)+'</td>'+
+    '<td class="'+(t.flDs?'':'zero')+'">'+fmtNum(t.flDs)+'</td>'+
     '<td class="'+(t.vd?'':'zero')+'">'+fmtNum(t.vd)+'</td>'+
     '<td class="'+(t.ent?cls(pVE):'zero')+'">'+(t.ent?fmtPct(pVE):'—')+'</td>'+
     '<td class="'+(t.fl?cls(pVF):'zero')+'">'+(t.fl?fmtPct(pVF):'—')+'</td>'+
@@ -2541,8 +2633,10 @@ function _cabRelLoja(primeira,tabela){
   const T=(c,r)=>thOrd(tabela,c,r).replace('<th','<th rowspan="2"');
   const S=(c,r)=>thOrd(tabela,c,r);
   return '<thead>'+
-    '<tr>'+T('nome',primeira)+T('ent','Entrantes')+T('enc','Encaminhados')+
-    T('ag','Agendados')+T('fl','Fluxo')+
+    '<tr>'+T('nome',primeira)+T('ent','Entrantes')+T('entDs','Entrantes DS')+
+    T('enc','Encaminhados')+T('encDs','Encaminhados DS')+
+    T('ag','Agendados')+T('agDs','Agendados DS')+
+    T('fl','Fluxo')+T('flDs','Fluxo DS')+
     '<th colspan="3">Venda</th><th colspan="3">Faturados</th></tr>'+
     '<tr class="sub">'+
       S('vd','Total')+S('pct_ve','vs entrantes')+S('pct_vf','vs fluxo')+
@@ -2567,8 +2661,8 @@ function desenharRelatorioLoja(){
   const ordVN=(estado.config.ordem||{}).lojaVN||{campo:'',dir:''};
   const ordVD=(estado.config.ordem||{}).lojaVD||{campo:'',dir:''};
   const linhasVN=NOMES.map(n=>{ const t=_celLojaDep([n],'vn'); t._rot=n; return t; });
-  const totVN={_rot:'EUROVIA GEELY',ent:0,enc:0,ag:0,fl:0,vd:0,ft:0};
-  linhasVN.forEach(t=>['ent','enc','ag','fl','vd','ft'].forEach(k=>totVN[k]+=t[k]));
+  const totVN={_rot:'EUROVIA GEELY',ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
+  linhasVN.forEach(t=>['ent','entDs','enc','encDs','ag','agDs','fl','flDs','vd','ft'].forEach(k=>totVN[k]+=t[k]));
   const corpoVN=ordenarLinhas(linhasVN,ordVN,_extLoja).map(t=>_linhaRelLoja(t._rot,t)).join('');
   alvo1.innerHTML='<table>'+_cabRelLoja('Loja','lojaVN')+'<tbody>'+corpoVN+'</tbody>'+
     '<tfoot>'+_linhaRelLoja('EUROVIA GEELY',totVN).replace('<tr>','<tr class="total">')+'</tfoot></table>';
@@ -2576,8 +2670,8 @@ function desenharRelatorioLoja(){
     fmtNum(totVN.ent)+' entrantes · '+fmtNum(totVN.vd)+' vendas · '+fmtNum(totVN.ft)+' faturados'+
     (ordVN.campo?' · ordenada por '+ordVN.campo+' '+ordVN.dir:'');
   const linhasVD=NOMES.map(n=>{ const t=_celLojaDep([n],'vd'); t._rot=n; return t; });
-  const totVD={_rot:'EUROVIA GEELY',ent:0,enc:0,ag:0,fl:0,vd:0,ft:0};
-  linhasVD.forEach(t=>['ent','enc','ag','fl','vd','ft'].forEach(k=>totVD[k]+=t[k]));
+  const totVD={_rot:'EUROVIA GEELY',ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
+  linhasVD.forEach(t=>['ent','entDs','enc','encDs','ag','agDs','fl','flDs','vd','ft'].forEach(k=>totVD[k]+=t[k]));
   const corpoVD=ordenarLinhas(linhasVD,ordVD,_extLoja).map(t=>_linhaRelLoja(t._rot,t)).join('');
   alvo2.innerHTML='<table>'+_cabRelLoja('Loja','lojaVD')+'<tbody>'+corpoVD+'</tbody>'+
     '<tfoot>'+_linhaRelLoja('EUROVIA GEELY',totVD).replace('<tr>','<tr class="total">')+'</tfoot></table>';
@@ -2589,15 +2683,16 @@ function desenharRelatorioLoja(){
   }));
 }
 function copiarRelLoja(dep){
-  const linhas=[['Loja','Entrantes','Encaminhados','Agendados','Fluxo',
+  const linhas=[['Loja','Entrantes','Entrantes DS','Encaminhados','Encaminhados DS',
+    'Agendados','Agendados DS','Fluxo','Fluxo DS',
     'Venda','% V/Ent.','% V/Fluxo','Faturados','% F/Ent.','% F/Fluxo']];
-  const tot={ent:0,enc:0,ag:0,fl:0,vd:0,ft:0};
-  const addRow=(rot,t)=>linhas.push([rot,t.ent,t.enc,t.ag,t.fl,
+  const tot={ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
+  const addRow=(rot,t)=>linhas.push([rot,t.ent,t.entDs,t.enc,t.encDs,t.ag,t.agDs,t.fl,t.flDs,
     t.vd,t.ent?fmtPct(pct(t.vd,t.ent)):'',t.fl?fmtPct(pct(t.vd,t.fl)):'',
     t.ft,t.ent?fmtPct(pct(t.ft,t.ent)):'',t.fl?fmtPct(pct(t.ft,t.fl)):'']);
   const dk = dep==='vn' ? 'vn' : 'vd';
   NOMES.forEach(n=>{ const t=_celLojaDep([n],dk); addRow(n,t);
-    ['ent','enc','ag','fl','vd','ft'].forEach(k=>tot[k]+=t[k]); });
+    ['ent','entDs','enc','encDs','ag','agDs','fl','flDs','vd','ft'].forEach(k=>tot[k]+=t[k]); });
   addRow('EUROVIA GEELY',tot);
   const txt=linhas.map(l=>l.join('\t')).join('\n');
   navigator.clipboard.writeText(txt).then(()=>recado('recado-loja-'+dep,'Copiado'))
@@ -2683,8 +2778,8 @@ function desenharRelatorioVendedor(){
     corpo+='<tr><th>'+l.nome+'</th><td>'+l.loja+'</td><td>'+(l.dep==='vn'?'VN':'VDA')+'</td>'+
       '<td class="'+(l.enc?'':'zero')+'">'+fmtNum(l.enc)+'</td>'+
       '<td class="'+(l.ag?'':'zero')+'">'+fmtNum(l.ag)+'</td>'+
-      '<td class="'+(l.ins?'':'zero')+'">'+fmtNum(l.ins)+'</td>'+
       '<td class="'+(l.fl?'':'zero')+'">'+fmtNum(l.fl)+'</td>'+
+      '<td class="'+(l.ins?'':'zero')+'">'+fmtNum(l.ins)+'</td>'+
       '<td class="'+(l.vd?'':'zero')+'">'+fmtNum(l.vd)+'</td>'+
       '<td class="'+(l.enc?cls(pVE):'zero')+'">'+(l.enc?fmtPct(pVE):'—')+'</td>'+
       '<td class="'+(l.fl?cls(pVF):'zero')+'">'+(l.fl?fmtPct(pVF):'—')+'</td>'+
@@ -2697,8 +2792,8 @@ function desenharRelatorioVendedor(){
         pFF=pct(tot.ft,tot.fl), pFE=pct(tot.ft,tot.enc);
   const rodape='<tr><th>TOTAL</th><td>—</td><td>—</td><td>'+fmtNum(tot.enc)+'</td>'+
     '<td>'+fmtNum(tot.ag)+'</td>'+
-    '<td>'+fmtNum(tot.ins)+'</td>'+
     '<td>'+fmtNum(tot.fl)+'</td>'+
+    '<td>'+fmtNum(tot.ins)+'</td>'+
     '<td>'+fmtNum(tot.vd)+'</td>'+
     '<td>'+(tot.enc?fmtPct(pVE):'—')+'</td>'+
     '<td>'+(tot.fl?fmtPct(pVF):'—')+'</td>'+
@@ -2708,7 +2803,7 @@ function desenharRelatorioVendedor(){
   const T=(c,r)=>thOrd('vendedor',c,r).replace('<th','<th rowspan="2"');
   const S=(c,r)=>thOrd('vendedor',c,r);
   alvo.innerHTML='<table><thead><tr>'+T('nome','Vendedor')+T('loja','Loja')+T('dep','Dep')+
-    T('enc','Encaminhados')+T('ag','Agendados')+T('ins','Insucessos')+T('fl','Fluxo')+
+    T('enc','Encaminhados')+T('ag','Agendados')+T('fl','Fluxo')+T('ins','Insucessos')+
     '<th colspan="3">Venda</th><th colspan="3">Faturados</th></tr>'+
     '<tr class="sub">'+
     S('vd','Total')+S('pct_ve','vs encaminhados')+S('pct_vf','vs fluxo')+
@@ -2725,16 +2820,16 @@ function desenharRelatorioVendedor(){
 }
 function copiarRelVendedor(){
   const linhas=_linhasVendedor();
-  const cab=['Vendedor','Loja','Dep','Encaminhados','Agendados','Insucessos','Fluxo',
+  const cab=['Vendedor','Loja','Dep','Encaminhados','Agendados','Fluxo','Insucessos',
     'Venda','% V/Enc.','% V/Fluxo','Faturados','% F/Enc.','% F/Fluxo'];
   const l=[cab]; const tot={enc:0,ag:0,ins:0,fl:0,vd:0,ft:0};
   linhas.forEach(r=>{
-    l.push([r.nome,r.loja,r.dep==='vn'?'VN':'VDA',r.enc,r.ag,r.ins,r.fl,
+    l.push([r.nome,r.loja,r.dep==='vn'?'VN':'VDA',r.enc,r.ag,r.fl,r.ins,
       r.vd,r.enc?fmtPct(pct(r.vd,r.enc)):'',r.fl?fmtPct(pct(r.vd,r.fl)):'',
       r.ft,r.enc?fmtPct(pct(r.ft,r.enc)):'',r.fl?fmtPct(pct(r.ft,r.fl)):'']);
     ['enc','ag','ins','fl','vd','ft'].forEach(k=>tot[k]+=r[k]);
   });
-  l.push(['TOTAL','','',tot.enc,tot.ag,tot.ins,tot.fl,
+  l.push(['TOTAL','','',tot.enc,tot.ag,tot.fl,tot.ins,
     tot.vd,tot.enc?fmtPct(pct(tot.vd,tot.enc)):'',tot.fl?fmtPct(pct(tot.vd,tot.fl)):'',
     tot.ft,tot.enc?fmtPct(pct(tot.ft,tot.enc)):'',tot.fl?fmtPct(pct(tot.ft,tot.fl)):'']);
   navigator.clipboard.writeText(l.map(r=>r.join('\t')).join('\n'))
@@ -2751,8 +2846,11 @@ function slideFunil(dep){
     const area=molduraSlide(ctx,W,H,titulo,sub);
     const cls=p=>p>=0.5?'ok':(p>=0.25?'atencao':'alerta');
     const cols=[
-      {rot:'LOJA',esq:true},{rot:'ENTRANTES'},{rot:'ENCAMINHADOS'},
-      {rot:'AGENDADOS'},{rot:'FLUXO'},
+      {rot:'LOJA',esq:true},
+      {rot:'ENTRANTES'},{rot:'ENT. DS'},
+      {rot:'ENCAMIN.'},{rot:'ENC. DS'},
+      {rot:'AGENDADOS'},{rot:'AG. DS'},
+      {rot:'FLUXO'},{rot:'FLUXO DS'},
       {rot:'TOTAL',sup:'VENDA'},{rot:'VS ENTR.',sup:'VENDA'},{rot:'VS FLUXO',sup:'VENDA'},
       {rot:'TOTAL',sup:'FATURADOS'},{rot:'VS ENTR.',sup:'FATURADOS'},{rot:'VS FLUXO',sup:'FATURADOS'}
     ];
@@ -2761,8 +2859,11 @@ function slideFunil(dep){
       const pVF=pct(t.vd,t.fl), pVE=pct(t.vd,t.ent),
             pFF=pct(t.ft,t.fl), pFE=pct(t.ft,t.ent);
       return [
-        {t:t._rot,forte:true},{t:fmtNum(t.ent),forte:true},
-        {t:fmtNum(t.enc)},{t:fmtNum(t.ag)},{t:fmtNum(t.fl)},
+        {t:t._rot,forte:true},
+        {t:fmtNum(t.ent),forte:true},{t:fmtNum(t.entDs)},
+        {t:fmtNum(t.enc)},{t:fmtNum(t.encDs)},
+        {t:fmtNum(t.ag)},{t:fmtNum(t.agDs)},
+        {t:fmtNum(t.fl)},{t:fmtNum(t.flDs)},
         {t:fmtNum(t.vd),forte:true},
         {t:t.ent?fmtPct(pVE):'—',cor:t.ent?cls(pVE):null},
         {t:t.fl?fmtPct(pVF):'—',cor:t.fl?cls(pVF):null},
@@ -2771,10 +2872,10 @@ function slideFunil(dep){
         {t:t.fl?fmtPct(pFF):'—',cor:t.fl?cls(pFF):null}
       ];
     };
-    const tot={_rot:'EUROVIA GEELY',ent:0,enc:0,ag:0,fl:0,vd:0,ft:0};
+    const tot={_rot:'EUROVIA GEELY',ent:0,entDs:0,enc:0,encDs:0,ag:0,agDs:0,fl:0,flDs:0,vd:0,ft:0};
     const corpo=grupos.map(g=>{
       const t=_celLojaDep(g.lojas,dep); t._rot=g.rot;
-      ['ent','enc','ag','fl','vd','ft'].forEach(k=>tot[k]+=t[k]);
+      ['ent','entDs','enc','encDs','ag','agDs','fl','flDs','vd','ft'].forEach(k=>tot[k]+=t[k]);
       return linha(t);
     });
     const rodape=linha(tot).map(c=>Object.assign({},c,{forte:true}));
