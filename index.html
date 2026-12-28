@@ -654,8 +654,24 @@ let MAPA_LOJA={}, APELIDOS=[];
 function montarApelidos(){
   MAPA_LOJA={}; APELIDOS=[];
   NOMES.forEach(n=>{ MAPA_LOJA[chave(n)]=n; APELIDOS.push({loja:n,ch:chave(n)}); });
+  /* apelidos fixos (compatibilidade com nomes antigos) */
   const extras={epitacio:'EPITÁCIO',epitaciopessoa:'EPITÁCIO',laurodefreitas:'LAURO'};
   Object.keys(extras).forEach(k=>{ if(NOMES.indexOf(extras[k])>=0){ MAPA_LOJA[k]=extras[k]; APELIDOS.push({loja:extras[k],ch:k}); } });
+  /* apelidos automáticos: para cadastros compostos como "LAURO DE FREITAS" ou
+     "EPITÁCIO PESSOA", aceitar também a primeira palavra ("LAURO", "EPITÁCIO")
+     como apelido — o relatório pode vir com qualquer uma das formas */
+  NOMES.forEach(n=>{
+    const partes=String(n).trim().split(/\s+/);
+    if(partes.length>1){
+      const primeira=chave(partes[0]);
+      /* só aplica se a primeira palavra sozinha não for outro nome real nem
+         estiver em uso por outra loja */
+      if(primeira.length>=4 && NOMES.indexOf(partes[0].toUpperCase())<0 && !MAPA_LOJA[primeira]){
+        MAPA_LOJA[primeira]=n;
+        APELIDOS.push({loja:n,ch:primeira});
+      }
+    }
+  });
   /* nomes mais longos primeiro, para 'LAURO DE FREITAS' não cair antes em 'LAURO' */
   APELIDOS.sort((a,b)=>b.ch.length-a.ch.length);
 }
