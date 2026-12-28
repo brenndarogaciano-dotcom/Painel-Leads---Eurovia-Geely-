@@ -328,12 +328,16 @@
           <div><label class="campo" for="ml-dep">Departamento</label>
             <select id="ml-dep"><option value="vn">VN</option><option value="vd">VDA</option></select></div>
           <div><label class="campo" for="ml-ent">Entrantes</label><input type="number" id="ml-ent" min="0"></div>
+          <div><label class="campo" for="ml-entDs">Entrantes DS</label><input type="number" id="ml-entDs" min="0"></div>
           <div><label class="campo" for="ml-enc">Encaminhados</label><input type="number" id="ml-enc" min="0"></div>
+          <div><label class="campo" for="ml-encDs">Encaminhados DS</label><input type="number" id="ml-encDs" min="0"></div>
           <div><label class="campo" for="ml-ag">Agendados</label><input type="number" id="ml-ag" min="0"></div>
+          <div><label class="campo" for="ml-agDs">Agendados DS</label><input type="number" id="ml-agDs" min="0"></div>
           <div><label class="campo" for="ml-fl">Fluxo</label><input type="number" id="ml-fl" min="0"></div>
+          <div><label class="campo" for="ml-flDs">Fluxo DS</label><input type="number" id="ml-flDs" min="0"></div>
+          <div><label class="campo" for="ml-ins">Insucessos</label><input type="number" id="ml-ins" min="0"></div>
           <div><label class="campo" for="ml-vd">Vendas</label><input type="number" id="ml-vd" min="0"></div>
           <div><label class="campo" for="ml-ft">Faturados</label><input type="number" id="ml-ft" min="0"></div>
-          <div><label class="campo" for="ml-ins">Insucessos</label><input type="number" id="ml-ins" min="0"></div>
         </div>
         <div class="barra">
           <button class="acao principal" id="btn-ml-aplicar">Aplicar na loja</button>
@@ -355,9 +359,12 @@
           <div><label class="campo" for="mv-dep">Departamento</label>
             <select id="mv-dep"><option value="vn">VN</option><option value="vd">VDA</option></select></div>
           <div><label class="campo" for="mv-enc">Encaminhados</label><input type="number" id="mv-enc" min="0"></div>
+          <div><label class="campo" for="mv-encDs">Encaminhados DS</label><input type="number" id="mv-encDs" min="0"></div>
           <div><label class="campo" for="mv-ag">Agendados</label><input type="number" id="mv-ag" min="0"></div>
-          <div><label class="campo" for="mv-ins">Insucessos</label><input type="number" id="mv-ins" min="0"></div>
+          <div><label class="campo" for="mv-agDs">Agendados DS</label><input type="number" id="mv-agDs" min="0"></div>
           <div><label class="campo" for="mv-fl">Fluxo</label><input type="number" id="mv-fl" min="0"></div>
+          <div><label class="campo" for="mv-flDs">Fluxo DS</label><input type="number" id="mv-flDs" min="0"></div>
+          <div><label class="campo" for="mv-ins">Insucessos</label><input type="number" id="mv-ins" min="0"></div>
           <div><label class="campo" for="mv-vd">Vendas</label><input type="number" id="mv-vd" min="0"></div>
           <div><label class="campo" for="mv-ft">Faturados</label><input type="number" id="mv-ft" min="0"></div>
         </div>
@@ -1576,18 +1583,26 @@ async function gravarImportacao(historicar){
 
 /* ============ lançamento manual de todas as etapas ============ */
 /* campo 'fl' é a soma dos dois comparecidos: digitado à mão, vai todo em flAg */
-const MANUAL_CAMPOS=[{k:'ent',rot:'Entrantes'},{k:'ag',rot:'Agendados'},{k:'fl',rot:'Fluxo'},
-  {k:'vd',rot:'Vendas'},{k:'ft',rot:'Faturados'}];
+const MANUAL_CAMPOS=[
+  {k:'ent',rot:'Entrantes'},   {k:'entDs',rot:'Entrantes DS'},
+  {k:'enc',rot:'Encaminhados'},{k:'encDs',rot:'Encaminhados DS'},
+  {k:'ag', rot:'Agendados'},   {k:'agDs',rot:'Agendados DS'},
+  {k:'fl', rot:'Fluxo'},       {k:'flDs',rot:'Fluxo DS'},
+  {k:'ins',rot:'Insucessos'},
+  {k:'vd', rot:'Vendas'},
+  {k:'ft', rot:'Faturados'}];
 const CAMPO_DA_FONTE={ent:'ent',ag:'ag',cAg:'fl',cNao:'fl',vd:'vd',ft:'ft',ins:'ins'};
 let lojaManual=null;
 function valorManual(loja,dep,canal,campo){
   const r=(((estado.dados[loja]||{})[dep]||{})[canal])||{};
-  if(campo==='fl') return (+r.cAg||0)+(+r.cNao||0);
+  if(campo==='fl')   return (+r.cAg||0)+(+r.cNao||0);
+  if(campo==='flDs') return (+r.cAgDs||0)+(+r.cNaoDs||0);
   return +r[campo]||0;
 }
 function gravarManual(loja,dep,canal,campo,v){
   const r=estado.dados[loja][dep][canal];
   if(campo==='fl'){ r.cAg=v; r.cNao=0; }
+  else if(campo==='flDs'){ r.cAgDs=v; r.cNaoDs=0; }
   else r[campo]=v;
   estado.manual=estado.manual||{};
   estado.manual[loja+'|'+dep+'|'+campo]=true;
@@ -2915,25 +2930,35 @@ function carregarMlDaLoja(){
   if(!loja||!dep) return;
   const r=(((estado.dados[loja]||{})[dep]||{})['SEM MIDIA'])||{};
   document.getElementById('ml-ent').value=+r.ent||0;
+  document.getElementById('ml-entDs').value=+r.entDs||0;
   document.getElementById('ml-enc').value=+r.enc||0;
+  document.getElementById('ml-encDs').value=+r.encDs||0;
   document.getElementById('ml-ag').value=+r.ag||0;
+  document.getElementById('ml-agDs').value=+r.agDs||0;
   document.getElementById('ml-fl').value=(+r.cAg||0)+(+r.cNao||0);
+  document.getElementById('ml-flDs').value=(+r.cAgDs||0)+(+r.cNaoDs||0);
+  document.getElementById('ml-ins').value=+r.ins||0;
   document.getElementById('ml-vd').value=+r.vd||0;
   document.getElementById('ml-ft').value=+r.ft||0;
-  document.getElementById('ml-ins').value=+r.ins||0;
 }
 async function aplicarMl(){
   const loja=document.getElementById('ml-loja').value;
   const dep=document.getElementById('ml-dep').value;
   if(!loja||!dep){ recado('recado-ml','Escolha loja e departamento','var(--alerta)'); return; }
   const num=id=>Math.max(0,+document.getElementById(id).value||0);
-  const r={ent:num('ml-ent'),enc:num('ml-enc'),ag:num('ml-ag'),
-    cAg:num('ml-fl'),cNao:0, vd:num('ml-vd'),ft:num('ml-ft'),ins:num('ml-ins')};
+  const r={
+    ent:num('ml-ent'),   entDs:num('ml-entDs'),
+    enc:num('ml-enc'),   encDs:num('ml-encDs'),
+    ag:num('ml-ag'),     agDs:num('ml-agDs'),
+    cAg:num('ml-fl'),    cNao:0,
+    cAgDs:num('ml-flDs'),cNaoDs:0,
+    vd:num('ml-vd'), ft:num('ml-ft'), ins:num('ml-ins')
+  };
   /* grava em 'SEM MIDIA' e trava campos como manuais para não serem sobrescritos pela importação */
   estado.dados[loja]=estado.dados[loja]||{};
   estado.dados[loja][dep]=estado.dados[loja][dep]||{};
   estado.dados[loja][dep]['SEM MIDIA']=Object.assign(estado.dados[loja][dep]['SEM MIDIA']||{},r);
-  ['ent','enc','ag','cAg','cNao','vd','ft','ins'].forEach(k=>{
+  ['ent','entDs','enc','encDs','ag','agDs','cAg','cAgDs','cNao','cNaoDs','vd','ft','ins'].forEach(k=>{
     estado.manual[loja+'|'+dep+'|'+k]=true;
   });
   await guardar('dados',estado.dados);
@@ -2944,7 +2969,8 @@ async function aplicarMl(){
 
 /* ============ Lançar por vendedor ============ */
 function limparFormMv(){
-  ['mv-nome','mv-enc','mv-ag','mv-ins','mv-fl','mv-vd','mv-ft'].forEach(id=>document.getElementById(id).value='');
+  ['mv-nome','mv-enc','mv-encDs','mv-ag','mv-agDs','mv-fl','mv-flDs','mv-ins','mv-vd','mv-ft']
+    .forEach(id=>document.getElementById(id).value='');
 }
 async function salvarMv(){
   const nome=document.getElementById('mv-nome').value.trim();
@@ -2956,11 +2982,15 @@ async function salvarMv(){
   estado.vendedores=estado.vendedores||{};
   estado.vendedores[loja]=estado.vendedores[loja]||{};
   estado.vendedores[loja][nome]={dep,
-    enc:num('mv-enc'),ag:num('mv-ag'),ins:num('mv-ins'),
-    cAg:num('mv-fl'),cNao:0,
-    vd:num('mv-vd'),ft:num('mv-ft')};
+    enc:num('mv-enc'),     encDs:num('mv-encDs'),
+    ag:num('mv-ag'),       agDs:num('mv-agDs'),
+    cAg:num('mv-fl'),      cNao:0,
+    cAgDs:num('mv-flDs'),  cNaoDs:0,
+    ins:num('mv-ins'),
+    vd:num('mv-vd'), ft:num('mv-ft')};
   /* ent é mantido como enc para compatibilidade com códigos antigos que usam v.ent */
   estado.vendedores[loja][nome].ent=num('mv-enc');
+  estado.vendedores[loja][nome].entDs=num('mv-encDs');
   await guardar('vendedores',estado.vendedores);
   recado('recado-mv',nome+' salvo em '+loja);
   limparFormMv();
@@ -2973,8 +3003,13 @@ function desenharListaMv(){
   Object.keys(estado.vendedores||{}).forEach(loja=>{
     Object.keys(estado.vendedores[loja]||{}).forEach(nome=>{
       const v=estado.vendedores[loja][nome];
-      vendedores.push({loja,nome,dep:v.dep||'',enc:+v.enc||0,ag:+v.ag||0,
-        ins:+v.ins||0,fl:(+v.cAg||0)+(+v.cNao||0),vd:+v.vd||0,ft:+v.ft||0});
+      vendedores.push({loja,nome,dep:v.dep||'',
+        enc:+v.enc||0,     encDs:+v.encDs||0,
+        ag:+v.ag||0,       agDs:+v.agDs||0,
+        ins:+v.ins||0,
+        fl:(+v.cAg||0)+(+v.cNao||0),
+        flDs:(+v.cAgDs||0)+(+v.cNaoDs||0),
+        vd:+v.vd||0,ft:+v.ft||0});
     });
   });
   if(!vendedores.length){
@@ -2984,12 +3019,16 @@ function desenharListaMv(){
   vendedores.sort((a,b)=>a.loja.localeCompare(b.loja)||a.nome.localeCompare(b.nome));
   const linhas=vendedores.map(v=>'<tr>'+
     '<th>'+v.nome+'</th><td>'+v.loja+'</td><td>'+(v.dep==='vn'?'VN':'VDA')+'</td>'+
-    '<td>'+fmtNum(v.enc)+'</td><td>'+fmtNum(v.ag)+'</td><td>'+fmtNum(v.ins)+'</td>'+
-    '<td>'+fmtNum(v.fl)+'</td><td>'+fmtNum(v.vd)+'</td><td>'+fmtNum(v.ft)+'</td>'+
+    '<td>'+fmtNum(v.enc)+'</td><td>'+fmtNum(v.encDs)+'</td>'+
+    '<td>'+fmtNum(v.ag)+'</td><td>'+fmtNum(v.agDs)+'</td>'+
+    '<td>'+fmtNum(v.fl)+'</td><td>'+fmtNum(v.flDs)+'</td>'+
+    '<td>'+fmtNum(v.ins)+'</td>'+
+    '<td>'+fmtNum(v.vd)+'</td><td>'+fmtNum(v.ft)+'</td>'+
     '<td><button class="acao miudo" data-mv-edit="'+v.loja+'|'+v.nome+'">editar</button> '+
     '<button class="acao miudo" data-mv-del="'+v.loja+'|'+v.nome+'">×</button></td></tr>').join('');
   alvo.innerHTML='<table><thead><tr><th>Vendedor</th><th>Loja</th><th>Dep</th>'+
-    '<th>Enc</th><th>Ag</th><th>Ins</th><th>Fluxo</th><th>Vd</th><th>Ft</th><th></th></tr></thead>'+
+    '<th>Enc</th><th>Enc DS</th><th>Ag</th><th>Ag DS</th>'+
+    '<th>Fluxo</th><th>Fluxo DS</th><th>Ins</th><th>Vd</th><th>Ft</th><th></th></tr></thead>'+
     '<tbody>'+linhas+'</tbody></table>';
   alvo.querySelectorAll('[data-mv-edit]').forEach(b=>b.addEventListener('click',()=>{
     const [loja,nome]=b.dataset.mvEdit.split('|');
@@ -2998,9 +3037,12 @@ function desenharListaMv(){
     document.getElementById('mv-loja').value=loja;
     document.getElementById('mv-dep').value=v.dep||'vn';
     document.getElementById('mv-enc').value=+v.enc||0;
+    document.getElementById('mv-encDs').value=+v.encDs||0;
     document.getElementById('mv-ag').value=+v.ag||0;
-    document.getElementById('mv-ins').value=+v.ins||0;
+    document.getElementById('mv-agDs').value=+v.agDs||0;
     document.getElementById('mv-fl').value=(+v.cAg||0)+(+v.cNao||0);
+    document.getElementById('mv-flDs').value=(+v.cAgDs||0)+(+v.cNaoDs||0);
+    document.getElementById('mv-ins').value=+v.ins||0;
     document.getElementById('mv-vd').value=+v.vd||0;
     document.getElementById('mv-ft').value=+v.ft||0;
   }));
